@@ -13,6 +13,7 @@ import {
   Map,
   Menu,
   Moon,
+  Puzzle,
   Sun,
   Target,
   User,
@@ -27,6 +28,7 @@ const NAV_ITEMS = [
   { to: '/daily-quest', label: 'Daily Quest', icon: Target },
   { to: '/quiz-hub', label: 'Quizzes', icon: HelpCircle },
   { to: '/visualizer', label: 'Visualizer', icon: Cpu },
+  { to: '/puzzles', label: 'Puzzles', icon: Puzzle },
   { to: '/ai-ally', label: 'AI Ally', icon: Bot },
   { to: '/profile', label: 'Profile', icon: User },
 ];

@@ -17,6 +17,7 @@ const LessonPlayer = lazy(() => import('./pages/LessonPlayer'));
 const QuizHub = lazy(() => import('./pages/QuizHub'));
 const Quiz = lazy(() => import('./pages/Quiz'));
 const VisualizerLab = lazy(() => import('./pages/VisualizerLab'));
+const PuzzlePage = lazy(() => import('./pages/PuzzlePage'));
 const AIAlly = lazy(() => import('./pages/AIAlly'));
 const Profile = lazy(() => import('./pages/Profile'));
 const Settings = lazy(() => import('./pages/Settings'));
@@ -66,6 +67,7 @@ export default function App() {
               <Route path="/quiz-hub" element={<QuizHub />} />
               <Route path="/quiz/:topicSlug/:difficulty" element={<Quiz />} />
               <Route path="/visualizer" element={<VisualizerLab />} />
+              <Route path="/puzzles" element={<PuzzlePage />} />
               <Route path="/ai-ally" element={<AIAlly />} />
               <Route path="/profile" element={<Profile />} />
               <Route path="/settings" element={<Settings />} />

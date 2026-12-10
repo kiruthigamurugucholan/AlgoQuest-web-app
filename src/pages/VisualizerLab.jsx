@@ -30,6 +30,7 @@ import { getQuestById, markQuestVisualizeCompleted } from '../utils/dailyQuest';
 import {
   getAlgorithmByIdOrSlug,
   parseNumberArray,
+  validateNumberArrayInput,
   VISUALIZER_ALGORITHMS,
   VISUALIZER_CATEGORIES,
 } from '../utils/visualizerEngine';
@@ -110,15 +111,31 @@ export default function VisualizerLab() {
 
   const algorithm = VISUALIZER_ALGORITHMS[selectedId];
 
+  const [isInitialized, setIsInitialized] = useState(true);
+
+  const arrayValidation = useMemo(() => {
+    if (algorithm.inputType === 'string' || algorithm.supportsCustomInput === false) {
+      return { valid: true, array: [], error: '' };
+    }
+    return validateNumberArrayInput(arrayInput, {
+      minElements: algorithm.minElements ?? 2,
+      maxElements: algorithm.maxElements ?? 12,
+    });
+  }, [algorithm, arrayInput]);
+
   const steps = useMemo(() => {
     if (algorithm.inputType === 'string') {
       return algorithm.generateSteps([], NaN, arrayInput);
     }
-    const parsed = parseNumberArray(arrayInput);
-    const validArr = parsed.length >= 2 ? parsed : parseNumberArray(algorithm.defaultArray);
+    if (algorithm.supportsCustomInput !== false && (!isInitialized || !arrayValidation.valid)) {
+      return [];
+    }
+    const validArr = arrayValidation.valid
+      ? arrayValidation.array
+      : parseNumberArray(algorithm.defaultArray);
     const targetNum = Number(targetInput);
     return algorithm.generateSteps(validArr, targetNum, arrayInput);
-  }, [algorithm, arrayInput, targetInput]);
+  }, [algorithm, arrayInput, targetInput, arrayValidation, isInitialized]);
 
   useEffect(() => {
     if (!isPlaying) return;
@@ -173,12 +190,18 @@ export default function VisualizerLab() {
   };
 
   const handleInitialize = () => {
+    if (algorithm.inputType !== 'string' && algorithm.supportsCustomInput !== false && !arrayValidation.valid) {
+      return;
+    }
+    setIsInitialized(true);
     setStepIdx(0);
     setIsPlaying(false);
   };
 
-  const currentStep = steps[Math.min(stepIdx, steps.length - 1)] || steps[0];
-  const isFinalStep = stepIdx === steps.length - 1;
+  const hasSteps = steps.length > 0;
+  const safeStepIdx = hasSteps ? Math.min(Math.max(stepIdx, 0), steps.length - 1) : 0;
+  const currentStep = hasSteps ? steps[safeStepIdx] : null;
+  const isFinalStep = hasSteps && safeStepIdx === steps.length - 1;
   const [questVizDone, setQuestVizDone] = useState(false);
 
   useEffect(() => {
@@ -188,10 +211,14 @@ export default function VisualizerLab() {
     }
   }, [activeQuest, isFinalStep, selectedId, user]);
   const templateObj = getTemplateFor(selectedId, language, algorithm.code);
-  const rawLine = templateObj.lines[currentStep.action] ?? currentStep.codeLine;
-  const activeCodeLines = Array.isArray(rawLine) ? rawLine : [rawLine];
-  const activeCodeLabel = activeCodeLines.join(', ');
-  const activeCodeExplanation = templateObj.explanations?.[currentStep.action] ?? currentStep.codeExplanation;
+  const rawLine = currentStep ? (templateObj.lines[currentStep.action] ?? currentStep.codeLine) : null;
+  const activeCodeLines = rawLine != null ? (Array.isArray(rawLine) ? rawLine : [rawLine]) : [];
+  const activeCodeLabel = activeCodeLines.length > 0 ? activeCodeLines.join(', ') : '—';
+  const activeCodeExplanation = currentStep
+    ? (templateObj.explanations?.[currentStep.action] ?? currentStep.codeExplanation)
+    : (!arrayValidation.valid
+        ? arrayValidation.error
+        : 'Click Initialize to generate visualization steps.');
   const displayedCode = editMode ? editableCode : templateObj.code;
   const codeLines = displayedCode.split('\n');
   const activeLineText = activeCodeLines
@@ -217,23 +244,23 @@ export default function VisualizerLab() {
       slug: algorithm.androidId || algorithm.id,
       category: algorithm.category,
       input: arrayInput,
-      array: currentStep.array,
+      array: currentStep?.array ?? [],
       target: parsedTarget,
-      currentStep: stepIdx + 1,
+      currentStep: hasSteps ? safeStepIdx + 1 : 0,
       totalSteps: steps.length,
-      step: `${stepIdx + 1} of ${steps.length}`,
-      operation: currentStep.action,
-      variables: currentStep.variables,
-      pointers: currentStep.pointers,
-      highlighted: currentStep.highlighted,
-      eliminated: currentStep.eliminated,
-      sorted: currentStep.sorted,
-      foundIndex: currentStep.foundIndex,
-      stateChange: currentStep.stateChange,
-      what: currentStep.what,
-      why: currentStep.why,
-      next: currentStep.next,
-      takeaway: currentStep.takeaway,
+      step: `${hasSteps ? safeStepIdx + 1 : 0} of ${steps.length}`,
+      operation: currentStep?.action ?? 'IDLE',
+      variables: currentStep?.variables ?? {},
+      pointers: currentStep?.pointers ?? {},
+      highlighted: currentStep?.highlighted ?? [],
+      eliminated: currentStep?.eliminated ?? [],
+      sorted: currentStep?.sorted ?? [],
+      foundIndex: currentStep?.foundIndex ?? -1,
+      stateChange: currentStep?.stateChange ?? '',
+      what: currentStep?.what ?? '',
+      why: currentStep?.why ?? '',
+      next: currentStep?.next ?? '',
+      takeaway: currentStep?.takeaway ?? '',
       codeExplanation: activeCodeExplanation,
       language,
       codeLine: activeCodeLabel,
@@ -552,12 +579,19 @@ export default function VisualizerLab() {
             className="aq-input"
             value={arrayInput}
             disabled={algorithm.supportsCustomInput === false}
+            style={!arrayValidation.valid ? { borderColor: '#ff5c8a' } : undefined}
             onChange={(e) => {
               setArrayInput(e.target.value);
               setStepIdx(0);
               setIsPlaying(false);
+              setIsInitialized(false);
             }}
           />
+          {!arrayValidation.valid && (
+            <div style={{ marginTop: 6, fontSize: '0.78rem', color: '#ff5c8a' }}>
+              {arrayValidation.error}
+            </div>
+          )}
         </div>
         {algorithm.hasTarget && (
           <div style={{ flex: '1 1 120px' }}>
@@ -576,7 +610,11 @@ export default function VisualizerLab() {
           </div>
         )}
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button className="aq-btn-secondary" onClick={handleInitialize}>
+          <button
+            className="aq-btn-secondary"
+            onClick={handleInitialize}
+            disabled={!arrayValidation.valid}
+          >
             <Sparkles size={15} /> Initialize
           </button>
           <button className="aq-btn-secondary" onClick={handleRandomize}>
@@ -598,28 +636,38 @@ export default function VisualizerLab() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div className="aq-card" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-              <span className="aq-badge aq-badge-purple">{currentStep.action}</span>
+              <span className="aq-badge aq-badge-purple">
+                {currentStep ? currentStep.action : (!arrayValidation.valid ? 'Invalid Input' : 'Not Initialized')}
+              </span>
               <span style={{ fontFamily: 'var(--aq-font-mono)', fontSize: '0.85rem', color: 'var(--aq-cyan)' }}>
-                Step {stepIdx + 1} of {steps.length}
+                Step {hasSteps ? safeStepIdx + 1 : 0} of {steps.length}
               </span>
             </div>
 
             <div style={{ overflowX: 'auto', maxWidth: '100%' }}>
-              <VisualizerStage algorithm={algorithm} step={currentStep} />
+              {steps.length === 0 ? (
+                <div style={{ padding: '28px 16px', textAlign: 'center', color: !arrayValidation.valid ? '#ff5c8a' : 'var(--aq-text-muted)', fontSize: '0.9rem' }}>
+                  {!arrayValidation.valid
+                    ? `Invalid Array Input: ${arrayValidation.error}`
+                    : 'Click Initialize to generate a fresh visualization.'}
+                </div>
+              ) : (
+                <VisualizerStage algorithm={algorithm} step={currentStep} />
+              )}
             </div>
 
             {/* Playback & Speed Controls */}
             <div style={{ display: 'flex', justifyContent: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <button className="aq-btn-secondary" disabled={stepIdx === 0} onClick={() => { setIsPlaying(false); setStepIdx((i) => Math.max(0, i - 1)); }}>
+              <button className="aq-btn-secondary" disabled={steps.length === 0 || stepIdx === 0} onClick={() => { setIsPlaying(false); setStepIdx((i) => Math.max(0, i - 1)); }}>
                 <ChevronLeft size={16} /> Prev
               </button>
-              <button className="aq-btn-primary" onClick={() => setIsPlaying((p) => !p)}>
+              <button className="aq-btn-primary" disabled={steps.length === 0} onClick={() => setIsPlaying((p) => !p)}>
                 {isPlaying ? <><Pause size={16} /> Pause</> : <><Play size={16} /> Play</>}
               </button>
-              <button className="aq-btn-secondary" disabled={stepIdx >= steps.length - 1} onClick={() => { setIsPlaying(false); setStepIdx((i) => Math.min(steps.length - 1, i + 1)); }}>
+              <button className="aq-btn-secondary" disabled={steps.length === 0 || stepIdx >= steps.length - 1} onClick={() => { setIsPlaying(false); setStepIdx((i) => Math.min(steps.length - 1, i + 1)); }}>
                 Next <ChevronRight size={16} />
               </button>
-              <button className="aq-btn-secondary" onClick={() => { setIsPlaying(false); setStepIdx(0); }}>
+              <button className="aq-btn-secondary" disabled={steps.length === 0} onClick={() => { setIsPlaying(false); setStepIdx(0); }}>
                 <RotateCcw size={16} /> Reset
               </button>
               <button
@@ -636,7 +684,9 @@ export default function VisualizerLab() {
           {isFinalStep && (
             <div className="aq-card" style={{ borderColor: 'rgba(16, 185, 129, 0.45)', background: 'rgba(16, 185, 129, 0.08)' }}>
               <div style={{ fontWeight: 700, color: 'var(--aq-green)', marginBottom: 6 }}>Execution Summary</div>
-              <p style={{ fontSize: '0.9rem', color: 'var(--aq-text-secondary)', lineHeight: 1.5 }}>{currentStep.what}</p>
+              <p style={{ fontSize: '0.9rem', color: 'var(--aq-text-secondary)', lineHeight: 1.5 }}>
+                {currentStep ? currentStep.what : (!arrayValidation.valid ? arrayValidation.error : 'Click Initialize to generate visualization steps.')}
+              </p>
               <div style={{ fontSize: '0.84rem', color: 'var(--aq-text-muted)', marginTop: 6 }}>
                 Time: {algorithm.timeComplexity} • Space: {algorithm.spaceComplexity} • Total Steps: {steps.length}
               </div>
@@ -657,42 +707,52 @@ export default function VisualizerLab() {
 
             {showExplanation && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <div>
-                  <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--aq-text-muted)', textTransform: 'uppercase' }}>What is happening?</div>
-                  <p style={{ marginTop: 3, fontSize: '0.92rem', lineHeight: 1.5 }}>{currentStep.what}</p>
-                </div>
-                <div>
-                  <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--aq-text-muted)', textTransform: 'uppercase' }}>Why is it happening?</div>
-                  <p style={{ marginTop: 3, fontSize: '0.92rem', lineHeight: 1.5, color: 'var(--aq-text-secondary)' }}>{currentStep.why}</p>
-                </div>
-                {currentStep.variables && Object.keys(currentStep.variables).length > 0 && (
-                  <div>
-                    <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--aq-text-muted)', textTransform: 'uppercase', marginBottom: 6 }}>Current Values</div>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                      {Object.entries(currentStep.variables).map(([k, v]) => (
-                        <span key={k} className="aq-badge aq-badge-gold" style={{ textTransform: 'none', fontFamily: 'var(--aq-font-mono)' }}>
-                          {k} = {String(v)}
-                        </span>
-                      ))}
+                {currentStep ? (
+                  <>
+                    <div>
+                      <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--aq-text-muted)', textTransform: 'uppercase' }}>What is happening?</div>
+                      <p style={{ marginTop: 3, fontSize: '0.92rem', lineHeight: 1.5 }}>{currentStep.what}</p>
                     </div>
-                  </div>
+                    <div>
+                      <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--aq-text-muted)', textTransform: 'uppercase' }}>Why is it happening?</div>
+                      <p style={{ marginTop: 3, fontSize: '0.92rem', lineHeight: 1.5, color: 'var(--aq-text-secondary)' }}>{currentStep.why}</p>
+                    </div>
+                    {currentStep.variables && Object.keys(currentStep.variables).length > 0 && (
+                      <div>
+                        <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--aq-text-muted)', textTransform: 'uppercase', marginBottom: 6 }}>Current Values</div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                          {Object.entries(currentStep.variables).map(([k, v]) => (
+                            <span key={k} className="aq-badge aq-badge-gold" style={{ textTransform: 'none', fontFamily: 'var(--aq-font-mono)' }}>
+                              {k} = {String(v)}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    {currentStep.stateChange && (
+                      <div>
+                        <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--aq-text-muted)', textTransform: 'uppercase' }}>State Change</div>
+                        <p style={{ marginTop: 3, fontSize: '0.88rem', color: 'var(--aq-green)' }}>{currentStep.stateChange}</p>
+                      </div>
+                    )}
+                    {currentStep.next && (
+                      <div>
+                        <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--aq-text-muted)', textTransform: 'uppercase' }}>What happens next?</div>
+                        <p style={{ marginTop: 3, fontSize: '0.88rem', color: 'var(--aq-text-secondary)' }}>{currentStep.next}</p>
+                      </div>
+                    )}
+                    <div>
+                      <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--aq-gold)', textTransform: 'uppercase' }}>Key takeaway</div>
+                      <p style={{ marginTop: 3, fontSize: '0.88rem', color: 'var(--aq-text-muted)' }}>{currentStep.takeaway}</p>
+                    </div>
+                  </>
+                ) : (
+                  <p style={{ fontSize: '0.9rem', color: !arrayValidation.valid ? '#ff5c8a' : 'var(--aq-text-muted)', lineHeight: 1.5 }}>
+                    {!arrayValidation.valid
+                      ? `Invalid Array Input: ${arrayValidation.error}`
+                      : 'Click Initialize to generate step-by-step explanations.'}
+                  </p>
                 )}
-                {currentStep.stateChange && (
-                  <div>
-                    <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--aq-text-muted)', textTransform: 'uppercase' }}>State Change</div>
-                    <p style={{ marginTop: 3, fontSize: '0.88rem', color: 'var(--aq-green)' }}>{currentStep.stateChange}</p>
-                  </div>
-                )}
-                {currentStep.next && (
-                  <div>
-                    <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--aq-text-muted)', textTransform: 'uppercase' }}>What happens next?</div>
-                    <p style={{ marginTop: 3, fontSize: '0.88rem', color: 'var(--aq-text-secondary)' }}>{currentStep.next}</p>
-                  </div>
-                )}
-                <div>
-                  <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--aq-gold)', textTransform: 'uppercase' }}>Key takeaway</div>
-                  <p style={{ marginTop: 3, fontSize: '0.88rem', color: 'var(--aq-text-muted)' }}>{currentStep.takeaway}</p>
-                </div>
               </div>
             )}
           </div>
@@ -816,7 +876,9 @@ export default function VisualizerLab() {
                       <span>Trace Results</span>
                       <span>Step {stepIdx + 1} of {steps.length} | Line {activeCodeLabel}</span>
                     </div>
-                    <div style={{ fontSize: '0.86rem', color: 'var(--aq-text-secondary)' }}>{currentStep.what}</div>
+                    <div style={{ fontSize: '0.86rem', color: 'var(--aq-text-secondary)' }}>
+                      {currentStep ? currentStep.what : (!arrayValidation.valid ? arrayValidation.error : 'Click Initialize to generate steps.')}
+                    </div>
                     <div style={{ display: 'flex', gap: 8 }}>
                       <button className="aq-btn-secondary" style={{ flex: 1, padding: '6px 10px', fontSize: '0.78rem' }} disabled={stepIdx === 0} onClick={() => setStepIdx((i) => Math.max(0, i - 1))}>
                         Prev Step
@@ -879,7 +941,7 @@ export default function VisualizerLab() {
                   Quest AI Ally • Code & Step Analysis
                 </div>
                 <div style={{ fontSize: '0.82rem', color: 'var(--aq-cyan)', marginTop: 4 }}>
-                  {algorithm.name} • Step {stepIdx + 1} of {steps.length} ({currentStep.action}) • {language}
+                  {algorithm.name} • Step {hasSteps ? safeStepIdx + 1 : 0} of {steps.length} ({currentStep?.action ?? 'IDLE'}) • {language}
                 </div>
               </div>
               <button

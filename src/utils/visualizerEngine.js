@@ -5,11 +5,84 @@ import { STACK_AND_QUEUE_ALGORITHMS } from './visualizer/stackAndQueue.js';
 import { RECURSION_AND_TREES_ALGORITHMS } from './visualizer/recursionAndTrees.js';
 import { GRAPHS_AND_ADVANCED_ALGORITHMS } from './visualizer/graphsAndAdvanced.js';
 
+export function validateNumberArrayInput(
+  raw,
+  { minElements = 2, maxElements = 12, minVal = -999, maxVal = 999 } = {}
+) {
+  const text = String(raw ?? '');
+  if (!text.trim()) {
+    return {
+      valid: false,
+      array: [],
+      error: 'Please enter comma-separated numbers (e.g. 5, 10, 7, 9).',
+    };
+  }
+
+  const rawParts = text.split(',');
+  if (!rawParts[0].trim()) {
+    return { valid: false, array: [], error: 'Remove the leading comma.' };
+  }
+  if (!rawParts[rawParts.length - 1].trim()) {
+    return { valid: false, array: [], error: 'Remove the trailing comma.' };
+  }
+
+  const parts = rawParts.map((s) => s.trim());
+  if (parts.some((p) => p.length === 0)) {
+    return {
+      valid: false,
+      array: [],
+      error: 'Empty value between commas is not allowed.',
+    };
+  }
+
+  const parsed = [];
+  for (const part of parts) {
+    if (/\s/.test(part)) {
+      return {
+        valid: false,
+        array: [],
+        error: 'Values must be separated by commas, not spaces (e.g. 5, 10, 7, 9).',
+      };
+    }
+    if (!/^-?\d+$/.test(part)) {
+      return {
+        valid: false,
+        array: [],
+        error: `'${part}' is not a valid integer.`,
+      };
+    }
+    const num = Number(part);
+    if (num < minVal || num > maxVal) {
+      return {
+        valid: false,
+        array: [],
+        error: `Values must be between ${minVal} and ${maxVal}.`,
+      };
+    }
+    parsed.push(num);
+  }
+
+  if (parsed.length < minElements) {
+    return {
+      valid: false,
+      array: [],
+      error: `Please enter at least ${minElements} numbers (e.g. 2, 5, 8).`,
+    };
+  }
+  if (parsed.length > maxElements) {
+    return {
+      valid: false,
+      array: [],
+      error: `Maximum of ${maxElements} numbers allowed for clear visualization.`,
+    };
+  }
+
+  return { valid: true, array: parsed, error: '' };
+}
+
 export function parseNumberArray(raw) {
-  return String(raw || '')
-    .split(/[\s,]+/)
-    .map((s) => Number(s.trim()))
-    .filter((n) => Number.isFinite(n));
+  const res = validateNumberArrayInput(raw);
+  return res.valid ? res.array : [];
 }
 
 export const VISUALIZER_CATEGORIES = [
